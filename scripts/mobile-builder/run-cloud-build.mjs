@@ -208,15 +208,23 @@ with open(plist_path, 'wb') as f:
       if (files["GoogleService-Info.plist"]) {
         fs.writeFileSync(path.join(workDir, "ios/App/App/GoogleService-Info.plist"), files["GoogleService-Info.plist"], "utf8");
       }
+      // Enforce iOS 15.0+ deployment target (prevents Apple ITMS-90068 warning)
+      const podfilePath = path.join(workDir, "ios/App/Podfile");
+      if (fs.existsSync(podfilePath)) {
+        const podfile = fs.readFileSync(podfilePath, "utf8")
+          .replace(/platform\s*:ios\s*,\s*'[^']+'/g, "platform :ios, '15.0'");
+        fs.writeFileSync(podfilePath, podfile, "utf8");
+      }
+      const pbxPath = path.join(workDir, "ios/App/App.xcodeproj/project.pbxproj");
+      let pbx = fs.readFileSync(pbxPath, "utf8")
+        .replace(/IPHONEOS_DEPLOYMENT_TARGET = 1[0-4]\.[0-9]+;/g, "IPHONEOS_DEPLOYMENT_TARGET = 15.0;");
       if (meta.hasEntitlements && files["ios-App.entitlements"]) {
         fs.writeFileSync(path.join(workDir, "ios/App/App/App.entitlements"), files["ios-App.entitlements"], "utf8");
-        const pbxPath = path.join(workDir, "ios/App/App.xcodeproj/project.pbxproj");
-        let pbx = fs.readFileSync(pbxPath, "utf8");
         if (!pbx.includes("CODE_SIGN_ENTITLEMENTS")) {
           pbx = pbx.replace(/INFOPLIST_FILE = App\/Info\.plist;/g, "INFOPLIST_FILE = App/Info.plist;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/App.entitlements;");
-          fs.writeFileSync(pbxPath, pbx, "utf8");
         }
       }
+      fs.writeFileSync(pbxPath, pbx, "utf8");
 
       run("npx", ["cap", "sync", "ios"], { cwd: workDir });
 
