@@ -1,0 +1,118 @@
+name: Wakti Cloud Mobile App Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: "UUID of public.project_mobile_builds row"
+        required: true
+        type: string
+      platform:
+        description: "Target platform (ios or android)"
+        required: true
+        type: choice
+        options:
+          - ios
+          - android
+      claim_token:
+        description: "Single-use job claim token"
+        required: true
+        type: string
+      api_url:
+        description: "Wakti project-app-package endpoint URL"
+        required: true
+        type: string
+      anon_key:
+        description: "Public Supabase anon key for API gateway"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build & Upload iOS (.IPA -> TestFlight)
+    if: ${{ inputs.platform == 'ios' }}
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Mask single-use claim token
+        env:
+          CLAIM_TOKEN: ${{ inputs.claim_token }}
+        run: |
+          echo "::add-mask::${CLAIM_TOKEN}"
+
+      - name: Sparse checkout builder scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/mobile-builder
+          sparse-checkout-cone-mode: true
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install Apple App Store Connect signing CLI
+        run: |
+          python3 -m venv /tmp/cm-venv
+          /tmp/cm-venv/bin/pip install --quiet --upgrade pip codemagic-cli-tools
+          echo "/tmp/cm-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build Capacitor iOS app & upload to App Store Connect / TestFlight
+        env:
+          WAKTI_BUILD_ID: ${{ inputs.build_id }}
+          WAKTI_PLATFORM: ios
+          WAKTI_CLAIM_TOKEN: ${{ inputs.claim_token }}
+          WAKTI_API_URL: ${{ inputs.api_url }}
+          WAKTI_ANON_KEY: ${{ inputs.anon_key }}
+        run: node scripts/mobile-builder/run-cloud-build.mjs
+
+  build-android:
+    name: Build & Sign Android (.AAB + .APK -> Google Play)
+    if: ${{ inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Mask single-use claim token
+        env:
+          CLAIM_TOKEN: ${{ inputs.claim_token }}
+        run: |
+          echo "::add-mask::${CLAIM_TOKEN}"
+
+      - name: Sparse checkout builder scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/mobile-builder
+          sparse-checkout-cone-mode: true
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17 (Capacitor 6 requirement)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build Capacitor Android AAB + APK & publish
+        env:
+          WAKTI_BUILD_ID: ${{ inputs.build_id }}
+          WAKTI_PLATFORM: android
+          WAKTI_CLAIM_TOKEN: ${{ inputs.claim_token }}
+          WAKTI_API_URL: ${{ inputs.api_url }}
+          WAKTI_ANON_KEY: ${{ inputs.anon_key }}
+        run: node scripts/mobile-builder/run-cloud-build.mjs
